@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>단지 아틀라스 v2</title>
+<meta name="theme-color" content="#0b0f17">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/atlas-192.png">
+<link rel="apple-touch-icon" href="icons/atlas-180.png">
+<script src="js/owner.js"></script>
+<script>
+  (function () {
+    try {
+      var t = JSON.parse(localStorage.getItem('apt.theme') || '""');
+      if (t) document.documentElement.setAttribute('data-theme', t);
+      var z = JSON.parse(localStorage.getItem('apt.font') || '"1"');
+      if (z) document.documentElement.style.setProperty('--zoom', z);
+      var c = document.documentElement.classList, r = JSON.parse(localStorage.getItem('atlas.role') || '{}');
+      if (!window.ATLAS_OWNER) { c.add('is-owner', 'can-col', 'owner-unset'); return; }
+      if (r.uid && r.uid === window.ATLAS_OWNER) c.add('is-owner', 'can-col');
+      else if (r.col) c.add('can-col');
+    } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="v2-top">
+  <div class="v2-brand">
+    <img src="icons/atlas-192.png" alt="로고" width="28" height="28">
+    <strong>단지 아틀라스</strong>
+    <span class="v2-badge">v2</span>
+  </div>
+
+  <nav class="v2-tabs" id="v2Tabs" aria-label="주요 작업공간">
+    <button type="button" data-tab="onepan" class="on">📊 한판정리</button>
+    <button type="button" data-tab="guide">⚙️ 가이드·설정</button>
+    <button type="button" data-tab="roadmap">🚀 2~4단계 예정</button>
+  </nav>
+
+  <div class="v2-actions">
+    <button type="button" id="btnCmdK" class="v2-pill" title="어디서든 단지 검색 (Ctrl+K)">🔍 단지 찾기 <kbd>Ctrl+K</kbd></button>
+    <button type="button" id="btnAuth" class="v2-pill">☁️ 로그인</button>
+  </div>
+</header>
+
+<main class="v2-main">
+  <section id="tab-onepan" class="v2-view"></section>
+  <section id="tab-guide" class="v2-view" hidden></section>
+  <section id="tab-roadmap" class="v2-view" hidden>
+    <div class="v2-card">
+      <h2>🚀 단지 아틀라스 v2 단계별 확장 로드맵</h2>
+      <p class="hint">현재 <b>1단계(코어 엔진 · 한판정리 · 가이드·설정 · 아틀라스 수집 연동)</b>가 활성화되어 있습니다. 기존 <code>apt-data</code> 저장소와 100% 실시간으로 연동됩니다.</p>
+      <div class="v2-road-grid">
+        <div class="v2-road-item done">
+          <span class="st">1단계 · 완료</span>
+          <h3>한판정리 &amp; 아틀라스 수집</h3>
+          <p>급지별 매매·투자금 매트릭스, 수집용 엑셀 왕복, 드래그 앤 드롭 결과 반영, 가용 현금 진입 필터, v1 백업 이관</p>
+        </div>
+        <div class="v2-road-item">
+          <span class="st">2단계 · 예정</span>
+          <h3>통합 투자 지도 &amp; 시장 브리핑</h3>
+          <p>단일 카카오맵 위 시세·호가·입주물량·학군·역세권·임장 동선 레이어 통합, 신고가·급락 이상징후 레이더</p>
+        </div>
+        <div class="v2-road-item">
+          <span class="st">3단계 · 예정</span>
+          <h3>앞마당 · 전수조사 · 시세트래킹</h3>
+          <p>전수조사(지역 호가 업로드) → 시세트래킹 → 시세그룹핑 매트릭스 원클릭 파이프라인 연동</p>
+        </div>
+        <div class="v2-road-item">
+          <span class="st">4단계 · 예정</span>
+          <h3>1등뽑기 &amp; 갈아타기 시뮬레이터</h3>
+          <p>수도권/지방 자동 스코어링, 4개 단지 정밀 입지 비교, 보유 자산 매도·대출·전세 레버리지 기반 매수 가능 단지 산출</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="v2-toast" hidden></div>
+<div id="v2Modal" class="v2-modal" hidden></div>
+
+<script src="lib/chart.umd.js"></script>
+<script src="js/config.js"></script>
+<script src="js/fbconfig.js"></script>
+<script src="js/core/store.js"></script>
+<script src="js/core/data.js"></script>
+<script src="js/core/auth.js"></script>
+<script src="js/views/onepan.js"></script>
+<script src="js/views/guide.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
