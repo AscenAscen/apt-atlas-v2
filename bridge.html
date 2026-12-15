@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>단지 아틀라스 v2 — 네이버 부동산 연결 중…</title>
+<style>
+  body { margin: 0; background: #0b0f17; color: #f1f5f9; font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; text-align: center; }
+  .box { padding: 24px; border: 1px solid #2b374f; border-radius: 14px; background: #161e2e; max-width: 420px; }
+  p { color: #94a3b8; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h3>🧲 네이버페이 부동산으로 이동 중…</h3>
+  <p>수집 대상 데이터를 안전하게 탑재했습니다.<br>창이 열리면 즐겨찾기의 <b>아틀라스 수집</b> 버튼을 눌러 주세요.</p>
+</div>
+<script>
+  (function () {
+    try {
+      var raw = localStorage.getItem('atlas.bridge.pending');
+      if (raw) {
+        window.name = 'ATLAS_JOB:' + raw;
+        localStorage.removeItem('atlas.bridge.pending');
+      }
+    } catch (e) {}
+    setTimeout(function () {
+      location.replace('https://fin.land.naver.com/');
+    }, 150);
+  })();
+</script>
+</body>
+</html>

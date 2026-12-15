@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   onepan.js — 한판정리 v2.2 (무파일 postMessage 직접 연동 + 클립보드 붙여넣기 + 다중 파일 일괄 병합)
+   onepan.js — 한판정리 v2.3 (COOP 우회 window.name 직통 수신 + ATLAS_CLIP 클립보드 지원)
    ───────────────────────────────────────────────────────── */
 const OnePanCore = (() => {
   const KEY = 'apt.onepan.v1', OKEY = 'apt.onepanOpts.v1', FKEY = 'apt.onepanFill.v1';
@@ -457,15 +457,28 @@ const OnePanCore = (() => {
     return { name: label, ym: raw.ym, at: raw.at, ...mapRowsToItems(raw) };
   }
 
-  /* ── 클립보드 텍스트(JSON 또는 엑셀 TSV) 파서 (방안 2) ── */
-  function parseClipboardText(text) {
+  /* ── wrappedPayload = { filename, mime, b64 } 처리 (window.name & ATLAS_CLIP 공용) ── */
+  async function parseWrappedPayload(payload, fallbackLabel) {
+    const fn = payload.filename || fallbackLabel;
+    if (/\.json$/i.test(fn) || (payload.mime && payload.mime.includes('json'))) {
+      const text = new TextDecoder().decode(new Uint8Array(U.base64ToBuf(payload.b64)));
+      return parseJsonPayload(JSON.parse(text), fn);
+    }
+    return parseXlsxBuffer(U.base64ToBuf(payload.b64), fn);
+  }
+
+  async function parseClipboardText(text) {
     const trimmed = String(text || '').trim();
     if (!trimmed) throw new Error('클립보드가 비어 있습니다.');
+    if (trimmed.startsWith('ATLAS_CLIP:')) {
+      const payload = JSON.parse(trimmed.slice(11));
+      return parseWrappedPayload(payload, '클립보드 직통 데이터');
+    }
     if (trimmed.startsWith('{')) {
       return parseJsonPayload(JSON.parse(trimmed), '클립보드 JSON 붙여넣기');
     }
     const lines = trimmed.split(/\r?\n/).map(line => line.split('\t'));
-    if (lines.length < 2) throw new Error('인식할 수 있는 수집 결과(JSON 또는 표) 형식이 아닙니다.');
+    if (lines.length < 2) throw new Error('인식할 수 있는 수집 결과(ATLAS_CLIP, JSON, 또는 표) 형식이 아닙니다.');
     return parseAoa(lines, '클립보드 표 붙여넣기');
   }
 
@@ -544,7 +557,7 @@ const OnePanCore = (() => {
     ymLabel, nowYm, hist, ymsOf, syncQ, enrich, noteOf, setNote, bands, columns,
     binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, fromNaver, cards, bandIdx,
     rowOf, monthsAll, cmpOf, SORTS, sortCards, rowId, regName, regionStats,
-    parseJsonPayload, parseXlsxBuffer, parseClipboardText, readCollectorFiles, plan, applyRows, Real, dShort
+    parseJsonPayload, parseXlsxBuffer, parseWrappedPayload, parseClipboardText, readCollectorFiles, plan, applyRows, Real, dShort
   };
 })();
 
@@ -552,8 +565,7 @@ const OnePan = (() => {
   const root = document.getElementById('tab-onepan');
   const C = OnePanCore, S = C.S, esc = U.esc;
   let inited = false, nvIndex = null;
-  let pendingBridgeJob = null; // { filename, xlsxBuffer, count, label }
-  let bridgeConnected = false;
+  let pendingBridgeJob = null;
   const GROUP = ['매매', '매매 개수', '전월 대비', '전세', '전세 개수', '전월 대비', '매-전(투자금)', '전월 대비', '전세가율', '전월 대비'];
 
   function modal() {
@@ -562,60 +574,31 @@ const OnePan = (() => {
     return m;
   }
 
-  /* ── 실시간 postMessage 브릿지 수신기 (방안 3) ── */
-  function initBridgeListener() {
-    if (window.__opBridgeWired) return;
-    window.__opBridgeWired = true;
-    window.addEventListener('message', async (e) => {
-      const d = e.data;
-      if (!d || typeof d !== 'object') return;
-
-      // 1. 네이버 부동산 창에서 수집 버튼 클릭 → 대상 목록 즉시 전송
-      if (d.type === 'ATLAS_BRIDGE_HELLO' && e.source) {
-        bridgeConnected = true;
-        renderBridgeBar();
-        if (pendingBridgeJob) {
-          try {
-            e.source.postMessage({
-              type: 'ATLAS_BRIDGE_JOB',
-              filename: pendingBridgeJob.filename,
-              xlsxBuffer: pendingBridgeJob.xlsxBuffer,
-              count: pendingBridgeJob.count
-            }, '*');
-            U.toast(`📡 네이버 부동산 창에 수집 대상 ${pendingBridgeJob.count}건을 자동 전송했습니다!`);
-          } catch (err) {
-            console.error('postMessage 전송 오류', err);
-          }
-        }
+  /* ── window.name 직통 결과 수신기 (COOP 완전 우회) ── */
+  async function checkWindowNameResult() {
+    if (!window.name || !window.name.startsWith('ATLAS_RESULT:')) return;
+    const raw = window.name.slice(13);
+    window.name = '';
+    if (location.hash === '#bridge-import') {
+      history.replaceState(null, '', '#onepan');
+    }
+    try {
+      const payload = JSON.parse(raw);
+      const parsed = await C.parseWrappedPayload(payload, '네이버 직통 수신 결과');
+      if (!parsed.rows.length) {
+        return U.toast('수신된 데이터 중 한판정리에 등록된 단지가 없습니다.');
       }
-
-      // 2. 네이버 부동산 창에서 수집 완료 → 결과 즉시 수신 및 통합 미리보기 표시
-      if (d.type === 'ATLAS_BRIDGE_RESULT') {
-        try {
-          let parsed;
-          if (/\.json$/i.test(d.filename || '') || (d.mime && d.mime.includes('json'))) {
-            const text = new TextDecoder().decode(new Uint8Array(d.buffer));
-            parsed = C.parseJsonPayload(JSON.parse(text), d.filename || '직통 수신 결과.json');
-          } else {
-            parsed = await C.parseXlsxBuffer(d.buffer, d.filename || '직통 수신 결과.xlsx');
-          }
-          if (!parsed.rows.length) {
-            return U.toast('수신된 데이터 중 한판정리에 등록된 단지가 없습니다.');
-          }
-          window.focus();
-          showUnifiedPreview({
-            okFiles: [{ name: parsed.name, count: parsed.rows.length, miss: parsed.miss.length, at: parsed.at, ym: parsed.ym }],
-            errFiles: [],
-            ym: parsed.ym,
-            at: parsed.at,
-            rows: parsed.rows,
-            totalMiss: parsed.miss.length
-          }, '📡 네이버 직통 수신');
-        } catch (err) {
-          U.toast('직통 수신 데이터 해석 실패: ' + err.message);
-        }
-      }
-    });
+      showUnifiedPreview({
+        okFiles: [{ name: parsed.name, count: parsed.rows.length, miss: parsed.miss.length, at: parsed.at, ym: parsed.ym }],
+        errFiles: [],
+        ym: parsed.ym,
+        at: parsed.at,
+        rows: parsed.rows,
+        totalMiss: parsed.miss.length
+      }, '🚀 네이버 직통 수신');
+    } catch (err) {
+      U.toast('직통 수신 데이터 해석 실패: ' + err.message);
+    }
   }
 
   function renderBridgeBar() {
@@ -625,25 +608,25 @@ const OnePan = (() => {
     bar.hidden = false;
     bar.innerHTML = `
       <span class="opbridge-dot"></span>
-      <strong>${bridgeConnected ? '🟢 네이버 부동산 직통 연결됨' : '📡 네이버 부동산 수집 대기 중'}</strong>
-      <span>준비된 대상: <b>${esc(pendingBridgeJob.label)}</b> (${pendingBridgeJob.count}장)</span>
-      <span class="hint">— 네이버 창에서 <b>아틀라스 수집</b> 즐겨찾기를 누르면 파일 없이 자동 수집·전송됩니다.</span>
+      <strong>📡 네이버 부동산 수집 대상 전송됨</strong>
+      <span>대상: <b>${esc(pendingBridgeJob.label)}</b> (${pendingBridgeJob.count}장)</span>
+      <span class="hint">— 열린 네이버 창에서 즐겨찾기 <b>아틀라스 수집</b>을 누르면 자동 투입되며, 완료 후 <b>[🚀 아틀라스 v2로 즉시 전송]</b>을 누르세요.</span>
       <span class="grow"></span>
       <button type="button" class="mini" id="opBridgeReopen">네이버 창 다시 열기 ↗</button>
       <button type="button" class="mini ghost" id="opBridgeClose">닫기</button>
     `;
     document.getElementById('opBridgeReopen').onclick = () => {
-      window.open('https://fin.land.naver.com/', 'atlas_naver_bridge');
+      try { localStorage.setItem('atlas.bridge.pending', JSON.stringify(pendingBridgeJob)); } catch (e) {}
+      const w = window.open('bridge.html', 'atlas_naver_bridge');
+      if (w) { try { w.name = 'ATLAS_JOB:' + JSON.stringify(pendingBridgeJob); } catch (e) {} }
     };
     document.getElementById('opBridgeClose').onclick = () => {
       pendingBridgeJob = null;
-      bridgeConnected = false;
       renderBridgeBar();
     };
   }
 
   function shell() {
-    initBridgeListener();
     root.innerHTML = `
       <div class="opcapbar"><button type="button" id="opCapEnd" class="primary">✕ 캡처 모드 끝내기</button></div>
       <div class="ophead">
@@ -657,7 +640,7 @@ const OnePan = (() => {
       <div class="opdropzone col-only" id="opDropZone">
         <strong>🧲 아틀라스 수집</strong>
         <button type="button" id="opDirectBtn" class="success" title="엑셀 저장 없이 네이버 부동산 창으로 수집 대상을 직접 넘기고 결과를 자동 수신합니다">🚀 네이버에서 바로 수집 (무파일)</button>
-        <button type="button" id="opPasteBtn" title="클립보드에 복사된 수집 결과(JSON 또는 표)를 붙여넣습니다 (Ctrl+V)">📋 결과 붙여넣기</button>
+        <button type="button" id="opPasteBtn" title="클립보드에 복사된 수집 결과를 붙여넣습니다 (Ctrl+V)">📋 결과 붙여넣기</button>
         <button type="button" id="opXls">⬇ ① 수집용 엑셀</button>
         <button type="button" id="opUp" class="primary">⬆ ② 결과 일괄 올리기</button>
         <input type="file" id="opFile" accept=".xlsx,.json" multiple hidden>
@@ -996,7 +979,6 @@ const OnePan = (() => {
     };
   }
 
-  /* ── 수집 대상 선택 모달 (무파일 직통 수집 + 엑셀 내보내기 통합) ── */
   function exportCollectorDlg(staleDefault = false, launchMode = 'direct') {
     const stats = C.regionStats();
     if (!stats.length) return U.toast('먼저 한판에 단지를 넣어 주세요.');
@@ -1109,34 +1091,34 @@ const OnePan = (() => {
       return [top, head, ...rows];
     };
 
-    // 무파일 직통 실행 (방안 3)
     document.getElementById('opExDirectGo').onclick = async () => {
       const list = getTargetList();
       if (!list.length) return;
       const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
       const tag = selected.size === 1 ? C.regName([...selected][0]).replace(/\s+/g, '') : `${selected.size}개지역`;
       const filename = `네이버수집용_한판정리_${tag}_${ymd}.xlsx`;
-      const xlsxBuffer = await U.buildXlsxBuffer([{ name: '시세트래킹', rows: makeSheetRows(list) }]);
+      const b64 = await U.buildXlsxBase64([{ name: '시세트래킹', rows: makeSheetRows(list) }]);
 
       pendingBridgeJob = {
         filename,
-        xlsxBuffer,
+        b64,
         count: list.length,
-        label: `${tag} (${selected.size}개 지역)`
+        label: `${tag} (${selected.size}개 지역)`,
+        returnUrl: location.href.split('#')[0]
       };
-      bridgeConnected = false;
       m.hidden = true;
       renderBridgeBar();
 
-      const naverWin = window.open('https://fin.land.naver.com/', 'atlas_naver_bridge');
+      try { localStorage.setItem('atlas.bridge.pending', JSON.stringify(pendingBridgeJob)); } catch (e) {}
+      const naverWin = window.open('bridge.html', 'atlas_naver_bridge');
       if (!naverWin) {
         U.toast('팝업이 차단되었습니다. 브라우저 주소창 오른쪽에서 팝업 허용을 눌러 주세요.');
       } else {
+        try { naverWin.name = 'ATLAS_JOB:' + JSON.stringify(pendingBridgeJob); } catch (e) {}
         U.toast('네이버 부동산 창이 열리면 즐겨찾기의 [아틀라스 수집] 버튼을 누르세요!');
       }
     };
 
-    // 엑셀 파일 저장 실행 (방안 1)
     document.getElementById('opExExcelGo').onclick = async () => {
       const list = getTargetList();
       if (!list.length) return;
@@ -1174,10 +1156,9 @@ const OnePan = (() => {
     }
   }
 
-  /* ── 클립보드 붙여넣기 처리 (방안 2) ── */
   async function handlePastedText(text) {
     try {
-      const parsed = C.parseClipboardText(text);
+      const parsed = await C.parseClipboardText(text);
       if (!parsed.rows.length) {
         return U.toast('붙여넣은 내용 중 한판정리에 등록된 단지가 없습니다.');
       }
@@ -1204,7 +1185,7 @@ const OnePan = (() => {
     const m = modal();
     m.innerHTML = `<div class="modalbox small">
       <div class="v2-bar"><strong>📋 수집 결과 붙여넣기</strong><span class="grow"></span><button data-close>닫기</button></div>
-      <p class="hint">수집 결과 JSON 또는 엑셀에서 복사한 표 내용을 아래 칸에 붙여넣으세요 (<b>Ctrl+V</b>).</p>
+      <p class="hint">네이버 창에서 <b>[📋 클립보드 복사]</b>를 누른 뒤 아래 칸에 붙여넣으세요 (<b>Ctrl+V</b>).</p>
       <textarea id="opPasteArea" rows="6" style="width:100%" placeholder="여기에 Ctrl+V로 붙여넣기..."></textarea>
       <div class="v2-bar" style="margin-top:10px">
         <button class="primary" id="opPasteApply">미리보기 열기</button>
@@ -1268,7 +1249,6 @@ const OnePan = (() => {
       await Safety.point('한판정리 수집 결과 반영 직전', `${label} · ${pl.length}장`);
       C.applyRows(pl, ym, res.at, label);
       pendingBridgeJob = null;
-      bridgeConnected = false;
       m.hidden = true; syncUI(); render();
       U.toast(`호가 ${pl.length}장을 한판에 즉시 반영했습니다!`);
     };
@@ -1352,8 +1332,9 @@ const OnePan = (() => {
       shell();
     }
     render();
+    await checkWindowNameResult();
   }
 
   function reload() { C.load(); if (inited) { syncUI(); render(); } }
-  return { open, reload, handlePastedText, uploadResults };
+  return { open, reload, handlePastedText, uploadResults, checkWindowNameResult };
 })();

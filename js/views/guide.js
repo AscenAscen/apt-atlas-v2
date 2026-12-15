@@ -1,8 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   guide.js — 가이드·설정 v2.2
-   · 🧲 아틀라스 수집 버튼 v2 브릿지 (#atlas-collector) 설치 및 Firebase 배포
-   · 📦 기존 v1 백업 JSON 이관 · 전체 백업 · Google 동기화 · 복구 지점
-   · 🩺 apt-data 수집 상태 진단
+   guide.js — 가이드·설정 v2.3
    ───────────────────────────────────────────────────────── */
 const Guide = (() => {
   const root = document.getElementById('tab-guide');
@@ -34,36 +31,28 @@ const Guide = (() => {
     root.innerHTML = `
       <section class="v2-card" id="atlas-collector">
         <div class="v2-bar">
-          <strong>🧲 아틀라스 수집 버튼 (v2 무파일 브릿지 탑재)</strong>
+          <strong>🧲 아틀라스 수집 버튼 (v2.3 COOP 우회 직통 브릿지)</strong>
           <span class="hint" id="colVer"></span>
         </div>
         <div class="colwrap">
           <div class="colbtnbox">
             <a class="colbm off" id="colBm" href="#" draggable="true">아틀라스 수집</a>
-            <div class="hint" id="colMsg" style="margin-top:6px">↑ 기존 즐겨찾기 버튼을 삭제하고 <b>이 버튼을 즐겨찾기 줄로 끌어다 놓으세요.</b></div>
+            <div class="hint" id="colMsg" style="margin-top:6px">↑ 기존 즐겨찾기 버튼을 삭제하고 <b>이 새 버튼을 즐겨찾기 줄로 끌어다 놓으세요.</b></div>
             <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
               <button type="button" id="colCopy" class="ghost">📋 버튼 주소 복사</button>
               <button type="button" id="colDeployFb" class="own-only mini" title="브릿지가 결합된 최신 수집기를 Firebase에 저장합니다">☁️ Firebase에 브릿지 반영</button>
             </div>
           </div>
           <div class="colsteps">
-            <b>무파일 직통 수집 사용법 (방안 3 + 방안 2)</b>
+            <b>무파일 직통 수집 사용법 (v2.3 개선판)</b>
             <ol>
               <li>즐겨찾기 모음이 안 보이면 <b>Ctrl+Shift+B</b>(맥은 ⌘+Shift+B)를 눌러 표시한 뒤, 왼쪽 금색 버튼을 즐겨찾기 줄로 끌어다 놓습니다.</li>
               <li><b>한판정리</b>에서 <b>[🚀 네이버에서 바로 수집]</b>을 누르면 네이버페이 부동산 창이 열립니다.</li>
-              <li>네이버 부동산 창에서 즐겨찾기의 <b>아틀라스 수집</b> 버튼을 누르면 <b>수집 대상이 자동 투입</b>되며, 수집이 끝나자마자 <b>결과가 v2 한판정리로 자동 전송</b>됩니다.</li>
-              <li>혹시 대시보드 창을 닫았다면 결과가 클립보드에 자동 복사되므로, 나중에 한판정리에서 <b>Ctrl+V</b>만 누르면 됩니다.</li>
+              <li>네이버 창에서 즐겨찾기 <b>아틀라스 수집</b> 버튼을 누르면 <b>대상 목록이 수집창에 자동 투입</b>됩니다.</li>
+              <li>수집이 완료되면 화면 오른쪽 아래 알림 카드의 <b>[🚀 아틀라스 v2로 즉시 전송]</b>(또는 <b>[📋 클립보드 복사]</b> 후 대시보드에서 <b>Ctrl+V</b>)을 누르면 통합 미리보기가 바로 열립니다.</li>
             </ol>
           </div>
         </div>
-        <table class="v2-tbl">
-          <thead><tr><th>전송 방식</th><th>작동 방식</th><th>비고</th></tr></thead>
-          <tbody>
-            <tr><td><b>🚀 무파일 직통 전송</b></td><td>대시보드 ↔ 네이버 부동산 창 간 <code>postMessage</code> 실시간 송수신</td><td>엑셀 다운로드·업로드 불필요 (기본 권장)</td></tr>
-            <tr><td><b>📋 클립보드 붙여넣기</b></td><td>수집 완료 시 자동 복사 → 한판정리에서 <code>Ctrl+V</code></td><td>창 연결이 끊겼을 때 즉시 복구용</td></tr>
-            <tr><td><b>📂 다중 파일 드롭</b></td><td>기존 방식대로 저장된 <code>.xlsx</code>·<code>.json</code> 여러 개 동시 드롭</td><td>과거 저장 파일 일괄 이관용</td></tr>
-          </tbody>
-        </table>
         <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">수집기 업데이트 내역 보기</summary><ul id="colNotes" class="hint"></ul></details>
       </section>
 
@@ -123,9 +112,9 @@ const Guide = (() => {
         if (!loadedCollector) return U.toast('먼저 수집기 정보를 불러와야 합니다.');
         if (!FbSync.configured() || !(await FbSync.user())) return U.toast('주인 계정으로 로그인해 주세요.');
         const payload = {
-          ver: String(loadedCollector.ver) + '-v2bridge',
+          ver: String(loadedCollector.ver).replace(/-v2.*$/, '') + '-v2.3',
           date: new Date().toISOString().slice(0, 10),
-          notes: [['v2 브릿지', '무파일 postMessage 직통 전송 및 클립보드 자동 복사 지원'], ...(loadedCollector.notes || [])],
+          notes: [['v2.3 브릿지', 'COOP 우회 window.name 직통 전송 + 자동 파일 주입 + 동기 클립보드 복사'], ...(loadedCollector.notes || [])],
           src: loadedCollector.src
         };
         await firebase.firestore().collection('shared').doc('collector').set({
@@ -134,7 +123,7 @@ const Guide = (() => {
           date: payload.date,
           at: new Date().toISOString().replace('T', ' ').slice(0, 16)
         });
-        U.toast('Firebase shared/collector에 v2 브릿지 버전을 배포했습니다!');
+        U.toast('Firebase shared/collector에 v2.3 브릿지를 반영했습니다!');
       } catch (e) {
         U.toast('배포 실패: ' + e.message);
       }
@@ -197,9 +186,9 @@ const Guide = (() => {
       loadedCollector = c;
       const url = 'javascript:' + encodeURIComponent(c.src);
       bm.href = url;
-      bm.textContent = `아틀라스 수집 v${c.ver} (브릿지)`;
+      bm.textContent = `아틀라스 수집 v${c.ver}`;
       bm.classList.remove('off');
-      document.getElementById('colVer').textContent = `최신 v${c.ver} · ${c.date} · v2 무파일 브릿지 결합됨`;
+      document.getElementById('colVer').textContent = `최신 v${c.ver} · ${c.date} · v2.3 브릿지`;
       document.getElementById('colNotes').innerHTML = (c.notes || []).map(([v, t]) => `<li><b>${esc(v)}</b>: ${esc(t)}</li>`).join('');
       document.getElementById('colCopy').onclick = async () => {
         try { await navigator.clipboard.writeText(url); U.toast('브릿지 수집 버튼 주소를 복사했습니다.'); }

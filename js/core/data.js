@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   data.js — apt-data 실시간 통신 + 전고/전저 계산 + 전국/네이버 단지 검색
+   data.js — apt-data 실시간 통신 + 전고/전저 계산 + 전국/네이버 단지 검색 + Base64 변환
    ───────────────────────────────────────────────────────── */
 let _xlsxP = null;
 function needXLSX() {
@@ -201,7 +201,21 @@ const U = {
     el.textContent = msg; el.hidden = false;
     clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 3400);
   },
-  async buildXlsxBuffer(sheets) {
+  bufToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  },
+  base64ToBuf(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  },
+  async buildXlsxBase64(sheets) {
     await needXLSX();
     const wb = XLSX.utils.book_new();
     for (const s of sheets) {
@@ -212,7 +226,7 @@ const U = {
       }));
       XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
     }
-    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    return XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
   },
   async xlsx(filename, sheets) {
     await needXLSX();

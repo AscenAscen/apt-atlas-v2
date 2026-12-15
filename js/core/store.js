@@ -88,7 +88,6 @@ const Store = (() => {
   return { ready, get, set, remove, usage, keys, openDb, req };
 })();
 
-/* ── 안전 복구 지점 (최대 20개 자동 보관) ── */
 const Safety = (() => {
   const MAX = 20;
   let sdb = null;
@@ -142,7 +141,6 @@ const Safety = (() => {
   return { point, list, restore };
 })();
 
-/* ── v1 백업 이관 및 전체 백업 관리 (Vault) ── */
 const Vault = (() => {
   const SKIP = new Set(['apt.lastBackup', 'apt.lock', 'apt.saves.fallback', 'apt.sync.v1']);
 
@@ -225,7 +223,6 @@ const Vault = (() => {
   return { exportBackup, importBackupObject };
 })();
 
-/* ── 시세트래킹 읽기 전용 조회기 (한판정리 '시세트래킹 단지로 보기' 지원) ── */
 const TrackingLite = (() => {
   const all = () => Store.get('apt.tracking.v1', []) || [];
   const folderList = () => {
