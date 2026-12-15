@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   onepan.js — 한판정리 v2 (코어 계산 + 아틀라스 수집 왕복 + 가용현금 진입 필터)
+   onepan.js — 한판정리 v2.1 (다중 파일 일괄 드롭 · 지역별 수집 현황판 · 미수집 지역 일괄 엑셀 내보내기)
    ───────────────────────────────────────────────────────── */
 const OnePanCore = (() => {
   const KEY = 'apt.onepan.v1', OKEY = 'apt.onepanOpts.v1', FKEY = 'apt.onepanFill.v1';
@@ -30,7 +30,7 @@ const OnePanCore = (() => {
     tagList: ['관심', '학군', '역세권', '임장완료', '보류'],
     show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false },
     f2: { star: false, tag: '', surge: false },
-    colFold: [], colHide: [], remindOff: ''
+    colFold: [], colHide: [], remindOff: '', statusOpen: true
   };
 
   const S = { items: {}, opts: { ...DEF_OPTS }, fill: { sr: { ...DEF_FILL.sr }, rr: { ...DEF_FILL.rr } }, regMap: new Map() };
@@ -330,33 +330,95 @@ const OnePanCore = (() => {
   const regName = (code) => (S.regMap.get(code) ? S.regMap.get(code)[2] : code);
   const numOr = (v) => (v === '' || v == null || isNaN(+v) ? null : Math.round(+v));
 
-  async function readCollectorFile(f) {
+  /* ── 지역별 수집 상태 분석기 ── */
+  function regionStats() {
+    const map = new Map();
+    const curYm = nowYm();
+    for (const it of Object.values(S.items)) {
+      if (!it || !Array.isArray(it.sel) || !it.sel.length) continue;
+      let st = map.get(it.code);
+      if (!st) {
+        st = { code: it.code, name: regName(it.code), total: 0, hasCur: 0, hasAny: 0, latestAt: '' };
+        map.set(it.code, st);
+      }
+      for (const g of it.sel) {
+        st.total++;
+        const H = hist(it, g);
+        const ys = ymsOf(H);
+        const latestY = ys[0];
+        const q = latestY ? H[latestY] : ((it.q || {})[g] || {});
+        if (q && q.s != null) {
+          st.hasAny++;
+          if (latestY === curYm || ymOfAt(q.at) === curYm) st.hasCur++;
+        }
+        if (q && q.at && String(q.at) > st.latestAt) st.latestAt = String(q.at);
+      }
+    }
+    const cols = columns();
+    const out = cols.filter(c => map.has(c)).map(c => map.get(c));
+    for (const [c, st] of map) if (!cols.includes(c)) out.push(st);
+    out.forEach(st => {
+      if (!st.latestAt) { st.days = null; st.status = 'none'; }
+      else {
+        const dt = new Date(st.latestAt.replace(' ', 'T'));
+        st.days = isNaN(dt) ? null : Math.max(0, Math.floor((Date.now() - dt.getTime()) / 864e5));
+        st.status = st.days != null && st.days >= 30 ? 'stale' : 'fresh';
+      }
+    });
+    return out;
+  }
+
+  /* ── 단일 파일 파서 (내 단지 호가 .json/.xlsx + 지역 호가 .json/.xlsx 지원) ── */
+  async function parseSingleCollectorFile(f) {
     let raw;
     if (/\.json$/i.test(f.name)) {
       const j = JSON.parse(await f.text());
-      if (!j || j.type !== 'atlas-naver-quotes' || !Array.isArray(j.rows)) {
-        throw new Error('아틀라스 수집 버튼의 "내 단지 호가" 결과 JSON 파일이 아닙니다.');
+      if (j && j.type === 'atlas-naver-quotes' && Array.isArray(j.rows)) {
+        raw = {
+          kind: 'quotes',
+          ym: j.ym || ymOfAt(j.local || j.at) || nowYm(),
+          at: j.local || j.at || new Date().toISOString().slice(0, 16).replace('T', ' '),
+          rows: j.rows
+        };
+      } else if (j && j.type === 'atlas-naver-region-quotes' && Array.isArray(j.rows)) {
+        const at = j.local || String(j.at || '').slice(0, 16).replace('T', ' ') || new Date().toISOString().slice(0, 16).replace('T', ' ');
+        raw = {
+          kind: 'region-quotes',
+          ym: j.ym || ymOfAt(at) || nowYm(),
+          at,
+          rows: j.rows.map(x => ({
+            n: +x.n, g: Math.floor(+x.exc || 0),
+            s: numOr(x.s), sn: numOr(x.sn), r: numOr(x.r), rn: numOr(x.rn),
+            sk: !!x.sk, ls: numOr(x.ls), lsd: x.lsd || ''
+          }))
+        };
+      } else {
+        throw new Error('아틀라스 수집 결과 JSON(내 단지 호가 / 지역 호가) 형식이 아닙니다.');
       }
-      raw = { ym: j.ym || ymOfAt(j.local || j.at) || nowYm(), at: j.local || j.at || new Date().toISOString().slice(0, 16), rows: j.rows };
     } else {
       await needXLSX();
       const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      const h = aoa.findIndex(r => r.includes('아틀라스ID'));
-      if (h < 1) throw new Error('수집용 엑셀 양식이 아닙니다. ("아틀라스ID" 열 없음)');
+      const h = aoa.findIndex(r => r.includes('아틀라스ID') || (r.includes('네이버번호') && r.includes('전용㎡')));
+      if (h < 1) throw new Error('수집 결과 엑셀 양식이 아닙니다. ("아틀라스ID" 또는 "네이버번호" 열 없음)');
       const head = aoa[h], top = aoa[h - 1], ci = (n) => head.indexOf(n);
-      const idC = ci('아틀라스ID'), dC = ci('수집일'), kC = ci('세낀'), lsC = ci('세낀최저'), ldC = ci('세낀입주');
-      const body = aoa.slice(h + 1).filter(r => r[idC]);
+      const idC = ci('아틀라스ID'), nC = ci('네이버번호'), eC = ci('전용㎡'), dC = ci('수집일'), kC = ci('세낀'), lsC = ci('세낀최저'), ldC = ci('세낀입주');
+      const keyCol = idC >= 0 ? idC : nC;
+      const body = aoa.slice(h + 1).filter(r => r[keyCol]);
       const at = String((body.find(r => r[dC]) || [])[dC] || '');
       const ym = ymOfAt(at) || nowYm();
       let g = head.findIndex((x, i) => x === '매매' && String(top[i]).trim() === ymLabel(ym));
       if (g < 0) g = head.indexOf('매매');
       if (g < 0) throw new Error('엑셀에서 매매 호가 열을 찾지 못했습니다.');
       raw = {
-        ym, at: at || new Date().toISOString().slice(0, 16),
+        kind: idC >= 0 ? 'quotes' : 'region-quotes',
+        ym,
+        at: at || new Date().toISOString().slice(0, 16).replace('T', ' '),
         rows: body.map(r => ({
-          id: String(r[idC]),
+          id: idC >= 0 ? String(r[idC]) : '',
+          n: nC >= 0 ? +r[nC] : 0,
+          g: eC >= 0 ? Math.floor(+r[eC] || 0) : 0,
           s: numOr(r[g]), sn: numOr(r[g + 1]),
           r: numOr(r[g + 3]), rn: numOr(r[g + 4]),
           sk: String(r[kC]).trim() === '세낀',
@@ -372,36 +434,79 @@ const OnePanCore = (() => {
     }
     const out = [], miss = [];
     for (const x of raw.rows) {
-      let hit = byId.get(String(x.id));
+      let hit = x.id ? byId.get(String(x.id)) : null;
       if (!hit && x.n && S.items[x.n]) {
-        const g = +(x.g ?? String(x.id).split('#')[1]);
-        if (g) hit = { n: x.n, g: Math.floor(g) };
+        const g = +(x.g || String(x.id || '').split('#')[1]);
+        if (g) {
+          const it = S.items[x.n];
+          const psKeys = Object.keys(it.ps || {}).map(Number);
+          const exact = psKeys.includes(g) ? g : psKeys.find(pg => Math.abs(pg - g) <= 1);
+          if (exact) hit = { n: it.n, g: exact };
+        }
       }
       if (!hit) { miss.push(x); continue; }
-      out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '' });
+      out.push({
+        ...hit,
+        s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null,
+        sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '',
+        at: raw.at, ym: raw.ym
+      });
     }
-    return { ym: raw.ym, at: raw.at, rows: out, miss };
+    return { name: f.name, ym: raw.ym, at: raw.at, rows: out, miss };
+  }
+
+  /* ── 다중 파일 일괄 파싱 & 중복 병합 ── */
+  async function readCollectorFiles(fileList) {
+    const files = [...fileList];
+    const okFiles = [], errFiles = [];
+    const mergedMap = new Map(); // `${n}|${g}` -> row (최신 수집 시각 우선)
+    let totalMiss = 0;
+
+    for (const f of files) {
+      try {
+        const parsed = await parseSingleCollectorFile(f);
+        okFiles.push({ name: f.name, count: parsed.rows.length, miss: parsed.miss.length, at: parsed.at, ym: parsed.ym });
+        totalMiss += parsed.miss.length;
+        for (const r of parsed.rows) {
+          const k = `${r.n}|${r.g}`;
+          const prev = mergedMap.get(k);
+          if (!prev || String(r.at || '') >= String(prev.at || '')) {
+            mergedMap.set(k, r);
+          }
+        }
+      } catch (e) {
+        errFiles.push({ name: f.name, reason: e.message || '읽기 오류' });
+      }
+    }
+
+    const rows = [...mergedMap.values()];
+    const latestAt = okFiles.map(x => x.at).filter(Boolean).sort().pop() || new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const ym = ymOfAt(latestAt) || (okFiles[0] && okFiles[0].ym) || nowYm();
+    return { filesCount: files.length, okFiles, errFiles, ym, at: latestAt, rows, totalMiss };
   }
 
   function plan(res) {
-    const ym = ymOfAt(res.at) || (+res.ym > 190000 ? +res.ym : 0) || nowYm();
+    const defaultYm = ymOfAt(res.at) || (+res.ym > 190000 ? +res.ym : 0) || nowYm();
     const keepAxis = S.opts.axis; S.opts.axis = 'sale';
     const bs = bands(); S.opts.axis = keepAxis;
     const lab = (s) => { if (s == null) return '호가 없음'; const i = bandIdx(bs, s); return i < 0 ? '' : bs[i].label; };
-    const before = (it, g) => { const H = hist(it, g); if (H[ym]) return H[ym]; const y = ymsOf(H).find(v => v < ym); return y ? H[y] : ((it.q || {})[g] || {}); };
+    const before = (it, g, ym) => { const H = hist(it, g); if (H[ym]) return H[ym]; const y = ymsOf(H).find(v => v < ym); return y ? H[y] : ((it.q || {})[g] || {}); };
     const pl = res.rows.map(x => {
-      const it = S.items[x.n], old = it ? before(it, x.g) : {};
+      const ym = x.ym || defaultYm;
+      const it = S.items[x.n], old = it ? before(it, x.g, ym) : {};
       const kind = old.s == null && x.s != null ? 'nw' : old.s != null && x.s != null && x.s !== old.s ? (x.s > old.s ? 'up' : 'dn') : (old.s != null && x.s == null ? 'gone' : 'same');
-      return { x, it, old, kind, move: lab(old.s) !== lab(x.s) };
+      return { x, ym, it, old, kind, move: lab(old.s) !== lab(x.s) };
     }).filter(p => p.it);
     const cnt = (k) => pl.filter(p => p.kind === k).length;
-    return { ym, bs, lab, pl, cnt, moves: pl.filter(p => p.move).length };
+    return { ym: defaultYm, bs, lab, pl, cnt, moves: pl.filter(p => p.move).length };
   }
 
-  function applyRows(pl, ym, at, fname) {
+  function applyRows(pl, defaultYm, defaultAt, fname) {
     const cut = ymAdd(nowYm(), -Math.max(3, +S.opts.keep || 24));
     for (const p of pl) {
-      const it = p.it, g = p.x.g;
+      const it = p.it, g = p.x.g, ym = p.ym || defaultYm, at = p.x.at || defaultAt;
+      if (!Array.isArray(it.sel)) it.sel = [];
+      if (!it.sel.includes(g)) it.sel = [...it.sel, g].sort((a, b) => a - b);
       it.h = it.h || {};
       const H = it.h[g] = it.h[g] || {};
       H[ym] = recOf({
@@ -412,7 +517,7 @@ const OnePanCore = (() => {
       Object.keys(H).forEach(y => { if (+y < cut) delete H[y]; });
       syncQ(it, g);
     }
-    S.opts.log = [{ at, ym, file: fname, n: pl.length }, ...(S.opts.log || [])].slice(0, 30);
+    S.opts.log = [{ at: defaultAt, ym: defaultYm, file: fname, n: pl.length }, ...(S.opts.log || [])].slice(0, 30);
     save(); saveOpts();
   }
 
@@ -420,7 +525,8 @@ const OnePanCore = (() => {
     S, KEY, OKEY, DEF_ORDER, DEF_OPTS, FILL_PER, load, save, saveOpts, saveFill,
     ymLabel, nowYm, hist, ymsOf, syncQ, enrich, noteOf, setNote, bands, columns,
     binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, fromNaver, cards, bandIdx,
-    rowOf, monthsAll, cmpOf, SORTS, sortCards, rowId, regName, readCollectorFile, plan, applyRows, Real, dShort
+    rowOf, monthsAll, cmpOf, SORTS, sortCards, rowId, regName, regionStats,
+    readCollectorFiles, plan, applyRows, Real, dShort
   };
 })();
 
@@ -448,12 +554,14 @@ const OnePan = (() => {
       <div class="opremind" id="opRemind" hidden></div>
 
       <div class="opdropzone col-only" id="opDropZone">
-        <strong>🧲 아틀라스 수집 연동</strong>
-        <button type="button" id="opXls">⬇ ① 수집용 엑셀 받기</button>
-        <button type="button" id="opUp" class="primary">⬆ ② 수집 결과 올리기 (.json / .xlsx)</button>
-        <input type="file" id="opFile" accept=".xlsx,.json" hidden>
-        <span class="hint">결과 파일을 이 영역에 바로 끌어다 놓아도 됩니다 · <a href="#atlas-collector">수집 버튼 설치 안내</a></span>
+        <strong>🧲 아틀라스 수집 일괄 연동</strong>
+        <button type="button" id="opXls">⬇ ① 수집용 엑셀 받기 (지역 선택·분할)</button>
+        <button type="button" id="opUp" class="primary">⬆ ② 수집 결과 일괄 올리기 (여러 파일 동시 선택)</button>
+        <input type="file" id="opFile" accept=".xlsx,.json" multiple hidden>
+        <span class="hint">10~30개 지역 결과(.xlsx · .json)를 한꺼번에 끌어다 놓으면 자동 병합됩니다 · <a href="#atlas-collector">수집 버튼 안내</a></span>
       </div>
+
+      <div class="opstatus" id="opStatus" hidden></div>
 
       <div class="opbar">
         <span class="fhost"><input type="search" id="opFind" placeholder="🔎 단지 검색해서 한판에 넣기 (예: 헬리오시티, 평촌 래미안)" autocomplete="off"></span>
@@ -503,13 +611,17 @@ const OnePan = (() => {
     ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('dragover'); }));
     ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('dragover'); }));
     dz.addEventListener('drop', (e) => {
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) uploadResult(f);
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length) uploadResults(files);
     });
 
-    $('opXls').onclick = exportCollectorDlg;
+    $('opXls').onclick = () => exportCollectorDlg(false);
     $('opUp').onclick = () => $('opFile').click();
-    $('opFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadResult(f); };
+    $('opFile').onchange = (e) => {
+      const files = e.target.files;
+      if (files && files.length) uploadResults(files);
+      e.target.value = '';
+    };
     $('opRegion').onclick = regionDlg;
     $('opBoardX').onclick = exportBoardXls;
     $('opCap').onclick = () => root.classList.add('capmode');
@@ -579,6 +691,59 @@ const OnePan = (() => {
     $('opCm').value = String(S.opts.cm || 'auto');
     $('opAxis').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ax === (S.opts.axis || 'sale')));
     $('opSort').value = S.opts.sort || 'sd';
+  }
+
+  function renderStatusPanel() {
+    const box = document.getElementById('opStatus');
+    if (!box) return;
+    if (S.opts.trk) { box.hidden = true; return; }
+    const stats = C.regionStats();
+    if (!stats.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const staleList = stats.filter(s => s.status !== 'fresh');
+    const staleCards = staleList.reduce((acc, s) => acc + s.total, 0);
+    const open = S.opts.statusOpen !== false;
+
+    box.innerHTML = `
+      <div class="opstatus-head">
+        <strong>📍 지역별 수집 현황 (${stats.length}개 지역)</strong>
+        <span class="hint">최신 수집 <b>${stats.length - staleList.length}</b>곳 · 미수집·30일 경과 <b style="color:${staleList.length ? 'var(--warn)' : 'var(--ok)'}">${staleList.length}</b>곳</span>
+        ${staleList.length ? `<button type="button" class="mini primary col-only" id="opStaleExport">⚡ 미수집·경과 ${staleList.length}곳 (${staleCards}장) 엑셀 받기</button>` : ''}
+        <span class="grow"></span>
+        <button type="button" class="mini ghost" id="opStatusTog">${open ? '접기 ▲' : '펼치기 ▼'}</button>
+      </div>
+      ${open ? `<div class="opstatus-chips">${stats.map(s => {
+        const ageTxt = s.status === 'none' ? '미수집' : (s.days === 0 ? '오늘' : `${s.days}일 전`);
+        return `<button type="button" class="opreg-chip ${s.status}" data-jump="${esc(s.code)}" title="클릭하면 해당 지역 열로 이동합니다">
+          <b>${esc(s.name)}</b> <span>(${s.hasAny}/${s.total})</span> <span class="age">${ageTxt}</span>
+        </button>`;
+      }).join('')}</div>` : ''}
+    `;
+
+    const staleBtn = document.getElementById('opStaleExport');
+    if (staleBtn) staleBtn.onclick = () => exportCollectorDlg(true);
+
+    document.getElementById('opStatusTog').onclick = () => {
+      S.opts.statusOpen = !open; C.saveOpts(); renderStatusPanel();
+    };
+
+    box.querySelectorAll('button[data-jump]').forEach(b => {
+      b.onclick = () => {
+        const code = b.dataset.jump;
+        if ((S.opts.colFold || []).includes(code)) {
+          S.opts.colFold = S.opts.colFold.filter(x => x !== code);
+          C.saveOpts(); render();
+        }
+        const th = document.querySelector(`#opWrap thead th[data-code="${code}"]`);
+        if (th) {
+          th.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          th.classList.add('flash');
+          setTimeout(() => th.classList.remove('flash'), 1600);
+        } else {
+          U.toast('현재 필터 조건으로 숨겨진 지역입니다.');
+        }
+      };
+    });
   }
 
   function cardHtml(c) {
@@ -654,12 +819,14 @@ const OnePan = (() => {
     const affCount = list.filter(c => c.affordable).length;
     document.getElementById('opSum').textContent = `카드 ${list.length}장 · 지역 ${cols.length}곳${S.opts.budgetMax > 0 ? ` · 💰 진입 가능 ${affCount}장` : ''}`;
 
+    renderStatusPanel();
+
     const rem = document.getElementById('opRemind');
     const days = last ? Math.floor((Date.now() - new Date(String(last.at).replace(' ', 'T')).getTime()) / 864e5) : null;
     if (!S.opts.trk && days != null && days >= 30 && Object.keys(S.items).length) {
       rem.hidden = false;
       rem.innerHTML = `🔔 마지막 호가 수집 후 <b>${days}일</b>이 지났습니다. <button type="button" id="opRemXls">⬇ ① 수집용 엑셀 받기</button>`;
-      document.getElementById('opRemXls').onclick = exportCollectorDlg;
+      document.getElementById('opRemXls').onclick = () => exportCollectorDlg(true);
     } else rem.hidden = true;
   }
 
@@ -716,22 +883,105 @@ const OnePan = (() => {
     };
   }
 
-  function exportCollectorDlg() {
-    const all = [];
-    for (const it of Object.values(S.items)) for (const g of (it.sel || [])) all.push({ it, g });
-    if (!all.length) return U.toast('먼저 한판에 단지를 넣어 주세요.');
-    const vis = C.cards().list;
+  /* ── ① 수집용 엑셀 받기 (지역 다중 선택 + 미수집/경과 일괄 선택 + 100건/지역별 분할) ── */
+  function exportCollectorDlg(staleDefault = false) {
+    const stats = C.regionStats();
+    if (!stats.length) return U.toast('먼저 한판에 단지를 넣어 주세요.');
+
+    const selected = new Set(
+      staleDefault
+        ? stats.filter(s => s.status !== 'fresh').map(s => s.code)
+        : stats.map(s => s.code)
+    );
+    if (!selected.size) stats.forEach(s => selected.add(s.code));
+
     const m = modal();
-    m.innerHTML = `<div class="modalbox small">
-      <div class="v2-bar"><strong>⬇ ① 수집용 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
-      <p class="hint">다운로드한 엑셀을 네이버페이 부동산에서 <b>아틀라스 수집 버튼 → [내 단지 호가]</b>에 넣으세요.</p>
+    m.innerHTML = `<div class="modalbox">
+      <div class="v2-bar"><strong>⬇ ① 수집용 엑셀 받기 (다중 지역 · 분할 내보내기)</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint">수집할 지역을 원하는 만큼 체크한 뒤 엑셀로 내려받으세요. 네이버페이 부동산 <b>아틀라스 수집 버튼 → [내 단지 호가]</b>에 넣으면 됩니다.</p>
+
       <div class="v2-bar">
-        <button class="primary" id="opExAll">전체 카드 받기 (${all.length}장)</button>
-        <button id="opExVis" ${vis.length ? '' : 'disabled'}>현재 화면 카드만 (${vis.length}장)</button>
+        <button type="button" class="mini" data-pick="stale">⚡ 미수집·30일 경과만</button>
+        <button type="button" class="mini" data-pick="seoul">서울만</button>
+        <button type="button" class="mini" data-pick="gg">경기만</button>
+        <button type="button" class="mini" data-pick="all">전체 선택</button>
+        <button type="button" class="mini" data-pick="none">전체 해제</button>
+        <span class="grow"></span>
+        <label style="font-size:0.82rem"><input type="checkbox" id="opExFilterOnly"> 현재 화면 필터(평형·세대수)만 적용</label>
+      </div>
+
+      <div class="op-reg-grid" id="opExRegGrid">
+        ${stats.map(s => `<label class="op-reg-item ${s.status}">
+          <span><input type="checkbox" data-code="${esc(s.code)}" ${selected.has(s.code) ? 'checked' : ''}> <b>${esc(s.name)}</b></span>
+          <small class="hint">${s.total}장</small>
+        </label>`).join('')}
+      </div>
+
+      <div class="v2-bar">
+        <label>파일 저장 방식
+          <select id="opExSplit">
+            <option value="single">1개 통합 엑셀 파일로 받기 (추천)</option>
+            <option value="chunk100">100장 단위로 자동 분할 다운로드 (대량 수집 안정용)</option>
+            <option value="byRegion">선택한 지역별 개별 파일로 받기</option>
+          </select>
+        </label>
+        <span class="grow"></span>
+        <span id="opExCount" class="hint"></span>
+      </div>
+
+      <div class="v2-bar" style="margin-top:10px">
+        <button class="primary" id="opExGo">⬇ 수집용 엑셀 다운로드</button>
+        <button data-close>취소</button>
       </div>
     </div>`;
     m.hidden = false;
-    const build = (list, tag) => {
+
+    const getTargetList = () => {
+      const filterOnly = document.getElementById('opExFilterOnly').checked;
+      const baseList = filterOnly
+        ? C.cards().list.map(c => ({ it: c.it, g: c.g }))
+        : Object.values(S.items).flatMap(it => (it && Array.isArray(it.sel) ? it.sel.map(g => ({ it, g })) : []));
+      return baseList.filter(x => selected.has(x.it.code));
+    };
+
+    const refreshCount = () => {
+      const list = getTargetList();
+      document.getElementById('opExCount').innerHTML = `선택 <b>${selected.size}개 지역</b> · 총 <b>${list.length}장</b>`;
+      document.getElementById('opExGo').disabled = !list.length;
+    };
+
+    const syncCheckboxes = () => {
+      m.querySelectorAll('#opExRegGrid input[data-code]').forEach(cb => {
+        cb.checked = selected.has(cb.dataset.code);
+      });
+      refreshCount();
+    };
+
+    m.querySelector('#opExRegGrid').onchange = (e) => {
+      const cb = e.target.closest('input[data-code]');
+      if (!cb) return;
+      if (cb.checked) selected.add(cb.dataset.code);
+      else selected.delete(cb.dataset.code);
+      refreshCount();
+    };
+
+    document.getElementById('opExFilterOnly').onchange = refreshCount;
+
+    m.querySelectorAll('button[data-pick]').forEach(btn => {
+      btn.onclick = () => {
+        const mode = btn.dataset.pick;
+        selected.clear();
+        if (mode === 'all') stats.forEach(s => selected.add(s.code));
+        else if (mode === 'stale') stats.filter(s => s.status !== 'fresh').forEach(s => selected.add(s.code));
+        else if (mode === 'seoul') stats.filter(s => String(s.code).startsWith('11')).forEach(s => selected.add(s.code));
+        else if (mode === 'gg') stats.filter(s => String(s.code).startsWith('41')).forEach(s => selected.add(s.code));
+        syncCheckboxes();
+      };
+    });
+
+    const makeSheetRows = (list) => {
+      const cols = C.columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+      list.sort((a, b) => ord(a.it.code) - ord(b.it.code) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
       const ym = C.nowYm();
       const fixed = ['지역', '단지명', '동', '연식', '세대수', '종류'];
       const tail = ['아틀라스ID', '네이버번호', '전용㎡', '수집일', '세낀'];
@@ -741,45 +991,88 @@ const OnePan = (() => {
         C.regName(it.code), it.nm, it.dn || '', it.yr || '', it.hh || '', C.KIND[it.kind] || '아파트',
         ...GROUP.map(() => ''), C.rowId(it, g), it.n, g, '', ''
       ]);
-      const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-      U.xlsx(`네이버수집용_한판정리_${tag}_${ymd}.xlsx`, [{ name: '시세트래킹', rows: [top, head, ...rows] }]);
-      m.hidden = true;
-      U.toast(`${list.length}장 수집용 엑셀을 생성했습니다.`);
+      return [top, head, ...rows];
     };
-    document.getElementById('opExAll').onclick = () => build(all, '전체');
-    document.getElementById('opExVis').onclick = () => build(vis.map(c => ({ it: c.it, g: c.g })), '필터');
+
+    document.getElementById('opExGo').onclick = async () => {
+      const list = getTargetList();
+      if (!list.length) return;
+      const splitMode = document.getElementById('opExSplit').value;
+      const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      m.hidden = true;
+
+      if (splitMode === 'single') {
+        const tag = selected.size === 1 ? C.regName([...selected][0]).replace(/\s+/g, '') : `${selected.size}개지역`;
+        await U.xlsx(`네이버수집용_한판정리_${tag}_${ymd}.xlsx`, [{ name: '시세트래킹', rows: makeSheetRows(list) }]);
+        U.toast(`${selected.size}개 지역(${list.length}장) 통합 수집용 엑셀을 받았습니다.`);
+      } else if (splitMode === 'chunk100') {
+        const chunks = [];
+        for (let i = 0; i < list.length; i += 100) chunks.push(list.slice(i, i + 100));
+        for (let i = 0; i < chunks.length; i++) {
+          await U.xlsx(`네이버수집용_한판정리_part${i + 1}of${chunks.length}_${ymd}.xlsx`, [{ name: '시세트래킹', rows: makeSheetRows(chunks[i]) }]);
+        }
+        U.toast(`총 ${list.length}장을 ${chunks.length}개 파일(100장 단위)로 나누어 받았습니다.`);
+      } else if (splitMode === 'byRegion') {
+        let count = 0;
+        for (const code of selected) {
+          const sub = list.filter(x => x.it.code === code);
+          if (!sub.length) continue;
+          const rname = C.regName(code).replace(/\s+/g, '');
+          await U.xlsx(`네이버수집용_${rname}_${ymd}.xlsx`, [{ name: '시세트래킹', rows: makeSheetRows(sub) }]);
+          count++;
+        }
+        U.toast(`${count}개 지역별 수집용 엑셀을 각각 받았습니다.`);
+      }
+    };
+
+    refreshCount();
   }
 
-  async function uploadResult(f) {
-    let res;
-    try { res = await C.readCollectorFile(f); } catch (e) { return U.toast('파일 읽기 실패: ' + e.message); }
-    if (!res.rows.length) return U.toast('한판정리에 등록된 단지와 일치하는 데이터가 없습니다.');
+  /* ── ② 다중 수집 결과 파일 일괄 업로드 & 통합 미리보기 ── */
+  async function uploadResults(fileList) {
+    U.toast(`${fileList.length}개 파일을 분석하고 병합하는 중…`);
+    const res = await C.readCollectorFiles(fileList);
+    if (!res.rows.length) {
+      const errNote = res.errFiles.length ? ` (오류 파일 ${res.errFiles.length}개)` : '';
+      return U.toast(`한판정리 단지와 일치하는 데이터가 없습니다.${errNote}`);
+    }
     const { ym, lab, pl, cnt, moves } = C.plan(res);
     const m = modal();
-    const previewRows = pl.filter(p => p.kind !== 'same').slice(0, 200).map(p => `
+
+    const fileSummary = res.okFiles.map(f =>
+      `<span class="opreg-chip fresh">📄 ${esc(f.name)} <b>${f.count}장</b></span>`
+    ).join('') + res.errFiles.map(f =>
+      `<span class="opreg-chip none" title="${esc(f.reason)}">⚠️ ${esc(f.name)} (건너뜀)</span>`
+    ).join('');
+
+    const previewRows = pl.filter(p => p.kind !== 'same').slice(0, 250).map(p => `
       <tr>
-        <td>${esc(C.regName(p.it.code))} <b>${esc(p.it.nm)}</b> ${p.x.g}㎡</td>
+        <td>${esc(C.regName(p.it.code))} <b>${esc(p.it.nm)}</b> ${p.x.g}㎡${p.x.sk ? ' <span class="tg">세낀</span>' : ''}</td>
         <td class="${p.kind}">${p.old.s != null ? C.eok(p.old.s) : '-'} → <b>${p.x.s != null ? C.eok(p.x.s) : '-'}</b></td>
         <td>${p.move ? `${esc(lab(p.old.s))} → <b>${esc(lab(p.x.s))}</b>` : '-'}</td>
       </tr>`).join('');
+
     m.innerHTML = `<div class="modalbox">
-      <div class="v2-bar"><strong>⬆ ② 수집 결과 미리보기</strong><span class="grow"></span><button data-close>닫기</button></div>
-      <p>기준월: <b>${C.ymLabel(ym)}</b> · 총 ${pl.length}장 (신규 <b class="nw">${cnt('nw')}</b> · 상승 <b class="up">${cnt('up')}</b> · 하락 <b class="dn">${cnt('dn')}</b> · 억대 칸 이동 <b>${moves}</b>장)</p>
-      <div style="max-height:45vh;overflow:auto">
+      <div class="v2-bar"><strong>⬆ ② 다중 수집 결과 통합 미리보기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <div class="opstatus-chips" style="margin-bottom:10px">${fileSummary}</div>
+      <p style="margin:6px 0">기준월: <b>${C.ymLabel(ym)}</b> · 병합 완료 <b>${pl.length}장</b> (신규 <b class="nw">${cnt('nw')}</b> · 상승 <b class="up">${cnt('up')}</b> · 하락 <b class="dn">${cnt('dn')}</b> · 억대 칸 이동 <b>${moves}</b>장)${res.totalMiss ? ` · 미등록 단지 ${res.totalMiss}건 제외` : ''}</p>
+      <div style="max-height:42vh;overflow:auto">
         <table class="v2-tbl"><thead><tr><th>단지 · 평형</th><th>매매 호가 변동</th><th>억대 구간</th></tr></thead>
-        <tbody>${previewRows || '<tr><td colspan="3">가격 변동 내역이 없습니다. (수집일만 갱신됩니다)</td></tr>'}</tbody></table>
+        <tbody>${previewRows || '<tr><td colspan="3">가격 변동 내역이 없습니다. (수집 시각만 최신으로 갱신됩니다)</td></tr>'}</tbody></table>
       </div>
       <div class="v2-bar" style="margin-top:12px">
-        <button class="primary" id="opApplyBtn">한판에 반영하기 (복구 지점 자동 저장)</button>
+        <button class="primary" id="opApplyBtn">전체 ${pl.length}장 한판에 일괄 반영하기 (복구 지점 자동 저장)</button>
         <button data-close>취소</button>
       </div>
     </div>`;
     m.hidden = false;
+
     document.getElementById('opApplyBtn').onclick = async () => {
-      await Safety.point('한판정리 수집 결과 반영 직전', `${f.name} · ${pl.length}장`);
-      C.applyRows(pl, ym, res.at, f.name);
+      const label = res.okFiles.length === 1 ? res.okFiles[0].name : `${res.okFiles.length}개 파일 일괄 업로드`;
+      await Safety.point('한판정리 다중 수집 결과 반영 직전', `${label} · ${pl.length}장`);
+      C.applyRows(pl, ym, res.at, label);
       m.hidden = true; syncUI(); render();
-      U.toast(`${C.ymLabel(ym)} 호가 ${pl.length}장을 반영했습니다.`);
+      U.toast(`${res.okFiles.length}개 파일에서 호가 ${pl.length}장을 한 번에 반영했습니다!`);
     };
   }
 

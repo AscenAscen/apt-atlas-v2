@@ -199,7 +199,7 @@ const U = {
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = msg; el.hidden = false;
-    clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 3000);
+    clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 3200);
   },
   async xlsx(filename, sheets) {
     await needXLSX();

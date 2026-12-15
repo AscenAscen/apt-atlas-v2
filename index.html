@@ -40,7 +40,7 @@
   <nav class="v2-tabs" id="v2Tabs" aria-label="주요 작업공간">
     <button type="button" data-tab="onepan" class="on">📊 한판정리</button>
     <button type="button" data-tab="guide">⚙️ 가이드·설정</button>
-    <button type="button" data-tab="roadmap">🚀 2~4단계 예정</button>
+    <button type="button" data-tab="roadmap">🚀 확장 로드맵</button>
   </nav>
 
   <div class="v2-actions">
@@ -55,27 +55,27 @@
   <section id="tab-roadmap" class="v2-view" hidden>
     <div class="v2-card">
       <h2>🚀 단지 아틀라스 v2 단계별 확장 로드맵</h2>
-      <p class="hint">현재 <b>1단계(코어 엔진 · 한판정리 · 가이드·설정 · 아틀라스 수집 연동)</b>가 활성화되어 있습니다. 기존 <code>apt-data</code> 저장소와 100% 실시간으로 연동됩니다.</p>
+      <p class="hint">현재 <b>1단계 + 수집 고도화(다중 파일 일괄 업로드 · 지역별 수집 현황판 · 미수집 지역 일괄 엑셀 생성)</b>가 적용되어 있습니다.</p>
       <div class="v2-road-grid">
         <div class="v2-road-item done">
-          <span class="st">1단계 · 완료</span>
-          <h3>한판정리 &amp; 아틀라스 수집</h3>
-          <p>급지별 매매·투자금 매트릭스, 수집용 엑셀 왕복, 드래그 앤 드롭 결과 반영, 가용 현금 진입 필터, v1 백업 이관</p>
+          <span class="st">1단계 + 수집 개선 · 완료</span>
+          <h3>한판정리 &amp; 다중 일괄 수집</h3>
+          <p>다중 .xlsx/.json 일괄 드롭 병합, 지역별 수집 경과일 현황판, 미수집·경과 지역 일괄/분할 엑셀 내보내기, 가용 현금 진입 필터</p>
         </div>
         <div class="v2-road-item">
-          <span class="st">2단계 · 예정</span>
+          <span class="st">수집 2단계 · 예정</span>
+          <h3>무파일 창 간 직접 전송 (postMessage)</h3>
+          <p>엑셀 다운로드·업로드 없이 대시보드에서 네이버 부동산으로 수집 대상을 직접 넘기고 결과를 실시간 수신</p>
+        </div>
+        <div class="v2-road-item">
+          <span class="st">기능 2단계 · 예정</span>
           <h3>통합 투자 지도 &amp; 시장 브리핑</h3>
           <p>단일 카카오맵 위 시세·호가·입주물량·학군·역세권·임장 동선 레이어 통합, 신고가·급락 이상징후 레이더</p>
         </div>
         <div class="v2-road-item">
-          <span class="st">3단계 · 예정</span>
-          <h3>앞마당 · 전수조사 · 시세트래킹</h3>
-          <p>전수조사(지역 호가 업로드) → 시세트래킹 → 시세그룹핑 매트릭스 원클릭 파이프라인 연동</p>
-        </div>
-        <div class="v2-road-item">
-          <span class="st">4단계 · 예정</span>
-          <h3>1등뽑기 &amp; 갈아타기 시뮬레이터</h3>
-          <p>수도권/지방 자동 스코어링, 4개 단지 정밀 입지 비교, 보유 자산 매도·대출·전세 레버리지 기반 매수 가능 단지 산출</p>
+          <span class="st">기능 3~4단계 · 예정</span>
+          <h3>앞마당 파이프라인 &amp; 갈아타기 시뮬레이터</h3>
+          <p>전수조사 → 시세트래킹 → 시세그룹핑 연동, 수도권/지방 자동 스코어링, 보유 자산 매도·대출 기반 매수 가능 단지 산출</p>
         </div>
       </div>
     </div>

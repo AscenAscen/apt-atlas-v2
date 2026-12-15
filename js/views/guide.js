@@ -39,21 +39,21 @@ const Guide = (() => {
             <button type="button" id="colCopy" class="ghost" style="margin-top:6px">📋 버튼 주소 복사 (수동 등록용)</button>
           </div>
           <div class="colsteps">
-            <b>설치 및 사용 순서 (PC 크롬·엣지)</b>
+            <b>설치 및 다중 일괄 수집 사용 순서 (PC 크롬·엣지)</b>
             <ol>
               <li>즐겨찾기 모음이 안 보이면 <b>Ctrl+Shift+B</b>(맥은 ⌘+Shift+B)를 눌러 표시합니다.</li>
               <li>왼쪽 금색 <b>아틀라스 수집</b> 버튼을 마우스로 끌어 즐겨찾기 줄에 놓습니다.</li>
-              <li>네이버페이 부동산(<a href="https://fin.land.naver.com" target="_blank" rel="noopener">fin.land.naver.com</a>)을 연 상태에서 즐겨찾기 버튼을 클릭합니다.</li>
-              <li><b>한판정리</b>에서 내려받은 <b>① 수집용 엑셀</b>을 수집 창의 <b>[내 단지 호가]</b>에 넣고 수집한 뒤 결과 파일을 <b>② 수집 결과 올리기</b>에 넣습니다.</li>
+              <li><b>한판정리</b>의 <b>① 수집용 엑셀 받기</b>에서 원하는 지역들을 체크해 통합(또는 100건 분할) 엑셀을 내려받습니다.</li>
+              <li>네이버페이 부동산(<a href="https://fin.land.naver.com" target="_blank" rel="noopener">fin.land.naver.com</a>)에서 수집을 완료한 뒤, 결과 파일 여러 개를 한판정리 <b>② 수집 결과 일괄 올리기</b>에 한꺼번에 드롭합니다.</li>
             </ol>
           </div>
         </div>
         <table class="v2-tbl">
-          <thead><tr><th>수집 창 기능</th><th>용도</th><th>결과 반영 위치</th></tr></thead>
+          <thead><tr><th>수집 창 기능</th><th>용도</th><th>v2 반영 위치</th></tr></thead>
           <tbody>
             <tr><td><b>단지 목록</b></td><td>새 지역의 네이버 단지 목록 구축</td><td><code>apt-data</code> 저장소의 <code>data/naver/</code> 폴더</td></tr>
-            <tr><td><b>내 단지 호가</b></td><td>한판정리·시세트래킹 <b>수집용 엑셀</b> 호가 일괄 수집</td><td>한판정리 <b>② 수집 결과 올리기</b></td></tr>
-            <tr><td><b>지역 호가</b></td><td>시군구 전체 단지 호가 일괄 조사</td><td>전수조사 탭 (3단계 추가 예정)</td></tr>
+            <tr><td><b>내 단지 호가</b></td><td>한판정리 <b>통합·분할 수집용 엑셀</b> 호가 일괄 수집</td><td>한판정리 <b>② 수집 결과 일괄 올리기</b> (다중 파일 동시 병합)</td></tr>
+            <tr><td><b>지역 호가</b></td><td>시군구 전체 단지 호가 일괄 조사</td><td>한판정리 드롭존(등록 단지 자동 매칭) 및 전수조사 탭</td></tr>
           </tbody>
         </table>
         <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">수집기 업데이트 내역 보기</summary><ul id="colNotes" class="hint"></ul></details>
