@@ -1,13 +1,13 @@
 /* ─────────────────────────────────────────────────────────
-   guide.js — 가이드·설정 v2
-   · 🧲 아틀라스 수집 버튼 (#atlas-collector) 설치 및 버전 관리
+   guide.js — 가이드·설정 v2.2
+   · 🧲 아틀라스 수집 버튼 v2 브릿지 (#atlas-collector) 설치 및 Firebase 배포
    · 📦 기존 v1 백업 JSON 이관 · 전체 백업 · Google 동기화 · 복구 지점
-   · 🧰 정기 점검 & 🩺 apt-data 수집 상태 진단
+   · 🩺 apt-data 수집 상태 진단
    ───────────────────────────────────────────────────────── */
 const Guide = (() => {
   const root = document.getElementById('tab-guide');
   const esc = U.esc;
-  let inited = false, colP = null;
+  let inited = false, colP = null, loadedCollector = null;
 
   function loadCollector() {
     if (window.ATLAS_COLLECTOR) return Promise.resolve(window.ATLAS_COLLECTOR);
@@ -17,7 +17,12 @@ const Guide = (() => {
       return new Promise((res, rej) => {
         const sc = document.createElement('script');
         sc.src = 'js/collector.js?t=' + Math.floor(Date.now() / 6e5);
-        sc.onload = () => (window.ATLAS_COLLECTOR ? res(window.ATLAS_COLLECTOR) : rej(new Error('collector.js 내용이 비어 있습니다.')));
+        sc.onload = () => {
+          if (!window.ATLAS_COLLECTOR) return rej(new Error('collector.js 내용이 비어 있습니다.'));
+          const raw = window.ATLAS_COLLECTOR;
+          window.ATLAS_COLLECTOR = { ...raw, rawSrc: raw.src, src: Access.buildBridgeWrapper(raw.src) };
+          res(window.ATLAS_COLLECTOR);
+        };
         sc.onerror = () => rej(new Error('수집 버튼을 불러오지 못했습니다. 상단 [☁️ 로그인]으로 허용된 Google 계정에 로그인해 주세요.'));
         document.head.appendChild(sc);
       });
@@ -29,31 +34,34 @@ const Guide = (() => {
     root.innerHTML = `
       <section class="v2-card" id="atlas-collector">
         <div class="v2-bar">
-          <strong>🧲 아틀라스 수집 버튼</strong>
+          <strong>🧲 아틀라스 수집 버튼 (v2 무파일 브릿지 탑재)</strong>
           <span class="hint" id="colVer"></span>
         </div>
         <div class="colwrap">
           <div class="colbtnbox">
             <a class="colbm off" id="colBm" href="#" draggable="true">아틀라스 수집</a>
-            <div class="hint" id="colMsg" style="margin-top:6px">↑ 누르지 말고 <b>즐겨찾기 줄로 끌어다 놓으세요.</b></div>
-            <button type="button" id="colCopy" class="ghost" style="margin-top:6px">📋 버튼 주소 복사 (수동 등록용)</button>
+            <div class="hint" id="colMsg" style="margin-top:6px">↑ 기존 즐겨찾기 버튼을 삭제하고 <b>이 버튼을 즐겨찾기 줄로 끌어다 놓으세요.</b></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+              <button type="button" id="colCopy" class="ghost">📋 버튼 주소 복사</button>
+              <button type="button" id="colDeployFb" class="own-only mini" title="브릿지가 결합된 최신 수집기를 Firebase에 저장합니다">☁️ Firebase에 브릿지 반영</button>
+            </div>
           </div>
           <div class="colsteps">
-            <b>설치 및 다중 일괄 수집 사용 순서 (PC 크롬·엣지)</b>
+            <b>무파일 직통 수집 사용법 (방안 3 + 방안 2)</b>
             <ol>
-              <li>즐겨찾기 모음이 안 보이면 <b>Ctrl+Shift+B</b>(맥은 ⌘+Shift+B)를 눌러 표시합니다.</li>
-              <li>왼쪽 금색 <b>아틀라스 수집</b> 버튼을 마우스로 끌어 즐겨찾기 줄에 놓습니다.</li>
-              <li><b>한판정리</b>의 <b>① 수집용 엑셀 받기</b>에서 원하는 지역들을 체크해 통합(또는 100건 분할) 엑셀을 내려받습니다.</li>
-              <li>네이버페이 부동산(<a href="https://fin.land.naver.com" target="_blank" rel="noopener">fin.land.naver.com</a>)에서 수집을 완료한 뒤, 결과 파일 여러 개를 한판정리 <b>② 수집 결과 일괄 올리기</b>에 한꺼번에 드롭합니다.</li>
+              <li>즐겨찾기 모음이 안 보이면 <b>Ctrl+Shift+B</b>(맥은 ⌘+Shift+B)를 눌러 표시한 뒤, 왼쪽 금색 버튼을 즐겨찾기 줄로 끌어다 놓습니다.</li>
+              <li><b>한판정리</b>에서 <b>[🚀 네이버에서 바로 수집]</b>을 누르면 네이버페이 부동산 창이 열립니다.</li>
+              <li>네이버 부동산 창에서 즐겨찾기의 <b>아틀라스 수집</b> 버튼을 누르면 <b>수집 대상이 자동 투입</b>되며, 수집이 끝나자마자 <b>결과가 v2 한판정리로 자동 전송</b>됩니다.</li>
+              <li>혹시 대시보드 창을 닫았다면 결과가 클립보드에 자동 복사되므로, 나중에 한판정리에서 <b>Ctrl+V</b>만 누르면 됩니다.</li>
             </ol>
           </div>
         </div>
         <table class="v2-tbl">
-          <thead><tr><th>수집 창 기능</th><th>용도</th><th>v2 반영 위치</th></tr></thead>
+          <thead><tr><th>전송 방식</th><th>작동 방식</th><th>비고</th></tr></thead>
           <tbody>
-            <tr><td><b>단지 목록</b></td><td>새 지역의 네이버 단지 목록 구축</td><td><code>apt-data</code> 저장소의 <code>data/naver/</code> 폴더</td></tr>
-            <tr><td><b>내 단지 호가</b></td><td>한판정리 <b>통합·분할 수집용 엑셀</b> 호가 일괄 수집</td><td>한판정리 <b>② 수집 결과 일괄 올리기</b> (다중 파일 동시 병합)</td></tr>
-            <tr><td><b>지역 호가</b></td><td>시군구 전체 단지 호가 일괄 조사</td><td>한판정리 드롭존(등록 단지 자동 매칭) 및 전수조사 탭</td></tr>
+            <tr><td><b>🚀 무파일 직통 전송</b></td><td>대시보드 ↔ 네이버 부동산 창 간 <code>postMessage</code> 실시간 송수신</td><td>엑셀 다운로드·업로드 불필요 (기본 권장)</td></tr>
+            <tr><td><b>📋 클립보드 붙여넣기</b></td><td>수집 완료 시 자동 복사 → 한판정리에서 <code>Ctrl+V</code></td><td>창 연결이 끊겼을 때 즉시 복구용</td></tr>
+            <tr><td><b>📂 다중 파일 드롭</b></td><td>기존 방식대로 저장된 <code>.xlsx</code>·<code>.json</code> 여러 개 동시 드롭</td><td>과거 저장 파일 일괄 이관용</td></tr>
           </tbody>
         </table>
         <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">수집기 업데이트 내역 보기</summary><ul id="colNotes" class="hint"></ul></details>
@@ -110,6 +118,28 @@ const Guide = (() => {
     const $ = (id) => document.getElementById(id);
     $('colBm').onclick = (e) => { e.preventDefault(); U.toast('클릭하지 말고 즐겨찾기 줄로 끌어다 놓으세요.'); };
 
+    $('colDeployFb').onclick = async () => {
+      try {
+        if (!loadedCollector) return U.toast('먼저 수집기 정보를 불러와야 합니다.');
+        if (!FbSync.configured() || !(await FbSync.user())) return U.toast('주인 계정으로 로그인해 주세요.');
+        const payload = {
+          ver: String(loadedCollector.ver) + '-v2bridge',
+          date: new Date().toISOString().slice(0, 10),
+          notes: [['v2 브릿지', '무파일 postMessage 직통 전송 및 클립보드 자동 복사 지원'], ...(loadedCollector.notes || [])],
+          src: loadedCollector.src
+        };
+        await firebase.firestore().collection('shared').doc('collector').set({
+          json: JSON.stringify(payload),
+          ver: payload.ver,
+          date: payload.date,
+          at: new Date().toISOString().replace('T', ' ').slice(0, 16)
+        });
+        U.toast('Firebase shared/collector에 v2 브릿지 버전을 배포했습니다!');
+      } catch (e) {
+        U.toast('배포 실패: ' + e.message);
+      }
+    };
+
     $('btnImpBackup').onclick = () => $('impBackupFile').click();
     $('impBackupFile').onchange = async (e) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -164,14 +194,15 @@ const Guide = (() => {
     bm.classList.add('off');
     document.getElementById('colVer').textContent = '불러오는 중…';
     loadCollector().then(c => {
+      loadedCollector = c;
       const url = 'javascript:' + encodeURIComponent(c.src);
       bm.href = url;
-      bm.textContent = `아틀라스 수집 v${c.ver}`;
+      bm.textContent = `아틀라스 수집 v${c.ver} (브릿지)`;
       bm.classList.remove('off');
-      document.getElementById('colVer').textContent = `최신 v${c.ver} · ${c.date}`;
+      document.getElementById('colVer').textContent = `최신 v${c.ver} · ${c.date} · v2 무파일 브릿지 결합됨`;
       document.getElementById('colNotes').innerHTML = (c.notes || []).map(([v, t]) => `<li><b>${esc(v)}</b>: ${esc(t)}</li>`).join('');
       document.getElementById('colCopy').onclick = async () => {
-        try { await navigator.clipboard.writeText(url); U.toast('수집 버튼 주소를 복사했습니다.'); }
+        try { await navigator.clipboard.writeText(url); U.toast('브릿지 수집 버튼 주소를 복사했습니다.'); }
         catch (e) { prompt('Ctrl+C로 복사하세요', url); }
       };
     }).catch(e => {

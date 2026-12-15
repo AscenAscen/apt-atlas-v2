@@ -199,7 +199,20 @@ const U = {
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = msg; el.hidden = false;
-    clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 3200);
+    clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 3400);
+  },
+  async buildXlsxBuffer(sheets) {
+    await needXLSX();
+    const wb = XLSX.utils.book_new();
+    for (const s of sheets) {
+      const ws = XLSX.utils.aoa_to_sheet(s.rows);
+      const head = s.rows[0] || [];
+      ws['!cols'] = head.map((h, i) => ({
+        wch: Math.min(40, Math.max(String(h).length * 2, ...s.rows.slice(1, 200).map(r => String(r[i] ?? '').length * 1.3)) + 2),
+      }));
+      XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
+    }
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   },
   async xlsx(filename, sheets) {
     await needXLSX();

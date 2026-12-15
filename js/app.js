@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   app.js — 단지 아틀라스 v2 메인 컨트롤러
+   app.js — 단지 아틀라스 v2 메인 컨트롤러 (전역 Ctrl+V 클립보드 수신 포함)
    ───────────────────────────────────────────────────────── */
 const App = (() => {
   const TABS = ['onepan', 'guide', 'roadmap'];
@@ -81,6 +81,23 @@ const App = (() => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         openCmdK();
+      }
+    });
+
+    // 전역 Ctrl+V 붙여넣기 지원 (입력창 외부에서 붙여넣으면 한판정리 수집 결과로 자동 해석)
+    document.addEventListener('paste', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (document.getElementById('tab-onepan').hidden) return;
+      const files = e.clipboardData && e.clipboardData.files;
+      if (files && files.length) {
+        e.preventDefault();
+        return OnePan.uploadResults(files);
+      }
+      const txt = e.clipboardData && e.clipboardData.getData('text');
+      if (txt && txt.trim()) {
+        e.preventDefault();
+        OnePan.handlePastedText(txt);
       }
     });
 
