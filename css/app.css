@@ -22,8 +22,6 @@ button:hover:not(:disabled) { background: var(--hover); border-color: var(--acce
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); }
-button.success { background: var(--ok); border-color: var(--ok); color: #052e16; font-weight: 800; }
-button.success:hover:not(:disabled) { filter: brightness(1.08); }
 button.ghost { background: transparent; }
 button.mini { padding: 3px 8px; font-size: 0.8rem; }
 
@@ -122,22 +120,10 @@ code { background: var(--panel2); border: 1px solid var(--line); padding: 1px 6p
 
 .opdropzone {
   border: 1.5px dashed var(--line); border-radius: 10px; padding: 9px 14px;
-  background: var(--panel2); display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center;
+  background: var(--panel2); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
   margin: 8px 0; transition: border-color 0.15s, background 0.15s;
 }
 .opdropzone.dragover { border-color: var(--accent); background: rgba(59, 130, 246, 0.14); }
-
-/* 실시간 브릿지 배너 */
-.opbridge-bar {
-  background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.45);
-  border-radius: 10px; padding: 8px 14px; margin: 6px 0 8px;
-  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 0.86rem;
-}
-.opbridge-bar[hidden] { display: none; }
-.opbridge-dot {
-  width: 9px; height: 9px; border-radius: 50%; background: var(--ok);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25); display: inline-block;
-}
 
 /* 지역별 수집 현황판 */
 .opstatus {
@@ -163,7 +149,7 @@ code { background: var(--panel2); border: 1px solid var(--line); padding: 1px 6p
 .opreg-chip.none { border-color: rgba(239, 68, 68, 0.45); }
 .opreg-chip.none .age { color: var(--danger); font-weight: 700; }
 
-/* 수집용 지역 선택 그리드 */
+/* 수집용 엑셀 지역 선택 그리드 */
 .op-reg-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 6px; max-height: 36vh; overflow: auto;
@@ -186,6 +172,12 @@ code { background: var(--panel2); border: 1px solid var(--line); padding: 1px 6p
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
 }
 .opremind[hidden] { display: none; }
+
+.op-protect-banner {
+  background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 8px; padding: 7px 11px; margin: 6px 0; font-size: 0.83rem;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+}
 
 .opwrap {
   overflow: auto; max-height: calc(100vh - 280px);
@@ -254,7 +246,7 @@ table.opboard { border-collapse: separate; border-spacing: 0; font-size: 0.82rem
 /* 캡처 모드 */
 .opcapbar { display: none; }
 #tab-onepan.capmode .opcapbar { display: block; position: sticky; top: 54px; z-index: 35; text-align: right; margin-bottom: 6px; }
-#tab-onepan.capmode .opbar, #tab-onepan.capmode .opdropzone, #tab-onepan.capmode .opbridge-bar, #tab-onepan.capmode .opstatus, #tab-onepan.capmode .opremind, #tab-onepan.capmode .opnote { display: none !important; }
+#tab-onepan.capmode .opbar, #tab-onepan.capmode .opdropzone, #tab-onepan.capmode .opstatus, #tab-onepan.capmode .opremind, #tab-onepan.capmode .opnote { display: none !important; }
 #tab-onepan.capmode .opwrap { max-height: none; }
 
 /* 가이드·설정: 아틀라스 수집 버튼 */

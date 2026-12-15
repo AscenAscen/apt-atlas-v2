@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   data.js — apt-data 실시간 통신 + 전고/전저 계산 + 전국/네이버 단지 검색 + Base64 변환
+   data.js — apt-data 실시간 통신 + 전고/전저 계산 + 전국/네이버 단지 검색 + XLSX/ZIP 빌더
    ───────────────────────────────────────────────────────── */
 let _xlsxP = null;
 function needXLSX() {
@@ -201,21 +201,7 @@ const U = {
     el.textContent = msg; el.hidden = false;
     clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 3400);
   },
-  bufToBase64(buf) {
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(bin);
-  },
-  base64ToBuf(b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes.buffer;
-  },
-  async buildXlsxBase64(sheets) {
+  async buildXlsxBytes(sheets) {
     await needXLSX();
     const wb = XLSX.utils.book_new();
     for (const s of sheets) {
@@ -226,7 +212,8 @@ const U = {
       }));
       XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
     }
-    return XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+    const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    return new Uint8Array(out);
   },
   async xlsx(filename, sheets) {
     await needXLSX();
@@ -240,6 +227,97 @@ const U = {
       XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
     }
     XLSX.writeFile(wb, filename);
+  },
+  /* 무의존성 순수 JS UTF-8 ZIP 아카이브 생성기 (브라우저 다중 다운로드 차단 우회용) */
+  zip(zipFilename, files) {
+    const enc = new TextEncoder();
+    const crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable[i] = c >>> 0;
+    }
+    const crc32 = (u8) => {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < u8.length; i++) crc = crcTable[(crc ^ u8[i]) & 0xFF] ^ (crc >>> 8);
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    };
+    const dt = new Date();
+    const dosTime = ((dt.getHours() & 0x1F) << 11) | ((dt.getMinutes() & 0x3F) << 5) | ((Math.floor(dt.getSeconds() / 2)) & 0x1F);
+    const dosDate = (((Math.max(1980, dt.getFullYear()) - 1980) & 0x7F) << 9) | (((dt.getMonth() + 1) & 0x0F) << 5) | (dt.getDate() & 0x1F);
+
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name);
+      const dataBytes = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data);
+      const crc = crc32(dataBytes);
+      const size = dataBytes.length;
+
+      const lfh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+      lv.setUint16(8, 0, true);      // STORE (no compression needed for .xlsx)
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lfh.set(nameBytes, 30);
+
+      localParts.push(lfh, dataBytes);
+
+      const cdh = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cdh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cdh.set(nameBytes, 46);
+
+      centralParts.push(cdh);
+      offset += lfh.length + size;
+    }
+
+    const cdSize = centralParts.reduce((s, p) => s + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    const blob = new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = zipFilename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2500);
   },
   ymd: (dt) => dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate()
 };

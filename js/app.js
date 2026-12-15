@@ -1,11 +1,10 @@
 /* ─────────────────────────────────────────────────────────
-   app.js — 단지 아틀라스 v2.3 메인 컨트롤러
+   app.js — 단지 아틀라스 v2 메인 컨트롤러
    ───────────────────────────────────────────────────────── */
 const App = (() => {
   const TABS = ['onepan', 'guide', 'roadmap'];
 
   function showTab(id) {
-    if (id === 'bridge-import') id = 'onepan';
     if (!TABS.includes(id)) id = 'onepan';
     document.querySelectorAll('#v2Tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
     TABS.forEach(t => {
@@ -101,12 +100,8 @@ const App = (() => {
       }
     });
 
-    window.addEventListener('hashchange', () => {
-      if (location.hash === '#bridge-import') showTab('onepan');
-    });
-
     const initial = location.hash.replace('#', '');
-    showTab(initial === 'bridge-import' || TABS.includes(initial) ? initial : 'onepan');
+    showTab(TABS.includes(initial) ? initial : 'onepan');
   }
 
   return { init, showTab };

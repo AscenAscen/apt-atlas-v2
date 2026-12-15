@@ -34,7 +34,7 @@
   <div class="v2-brand">
     <img src="icons/atlas-192.png" alt="로고" width="28" height="28">
     <strong>단지 아틀라스</strong>
-    <span class="v2-badge">v2.3</span>
+    <span class="v2-badge">v2</span>
   </div>
 
   <nav class="v2-tabs" id="v2Tabs" aria-label="주요 작업공간">
@@ -55,17 +55,17 @@
   <section id="tab-roadmap" class="v2-view" hidden>
     <div class="v2-card">
       <h2>🚀 단지 아틀라스 v2 단계별 확장 로드맵</h2>
-      <p class="hint">현재 <b>수집 2단계 v2.3 (COOP 우회 window.name 직통 브릿지 + 자동 파일 투입 + 클립보드 원클릭 전송)</b>이 적용되어 있습니다.</p>
+      <p class="hint">현재 <b>수집 1단계(다중 지역 ZIP 분할 내보내기) + 3단계(다중 파일 일괄 병합 · 빈 값 덮어쓰기 방어)</b>가 적용되어 있습니다.</p>
       <div class="v2-road-grid">
         <div class="v2-road-item done">
-          <span class="st">수집 1단계 · 완료</span>
-          <h3>다중 일괄 드롭 &amp; 현황판</h3>
-          <p>다중 .xlsx/.json 일괄 드롭 병합, 지역별 수집 경과일 현황판, 미수집·경과 지역 일괄/분할 엑셀 내보내기</p>
+          <span class="st">1단계 + 3단계 · 완료</span>
+          <h3>한판정리 &amp; ZIP 일괄 수집 · 안전 병합</h3>
+          <p>지역별·120장 단위 분할 ZIP 일괄 다운로드, 지역별 수집 경과일 현황판, 다중 .xlsx/.json 일괄 드롭 병합, 빈 값 덮어쓰기 방어</p>
         </div>
-        <div class="v2-road-item done">
-          <span class="st">수집 2단계 · 완료</span>
-          <h3>무파일 직통 브릿지 (COOP 해결)</h3>
-          <p>네이버 보안 정책(COOP)을 우회하는 window.name 양방향 채널 + 수집창 자동 파일 주입 + 원클릭 복귀/복사</p>
+        <div class="v2-road-item">
+          <span class="st">수집 2단계 · 예정</span>
+          <h3>수집기 다중 파일 순차 대기열 (Queue)</h3>
+          <p>아틀라스 수집 버튼에서 엑셀 파일 여러 개를 한꺼번에 올려 20초 간격 자동 휴식과 함께 순차 수집</p>
         </div>
         <div class="v2-road-item">
           <span class="st">기능 2단계 · 예정</span>
